@@ -1,0 +1,124 @@
+name: Deploy Bleblubla IAC to AWS
+
+on:
+  push:
+    branches:
+      - develop
+
+env:
+  TERRAFORM_VERSION: "1.12.2"
+  PYTHON_VERSION: "3.11"
+  AWS_REGION: "us-east-1"
+
+jobs:
+  # Job 1: Build and Package Application
+  build:
+    name: Build & Package
+    runs-on: ubuntu-24.04
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: 3.11
+
+      - name: Cache Python dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('app/layer/requirements.txt') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install Python dependencies for layer
+        run: |
+          cd app/layer
+          pip install -r requirements.txt -t python/
+
+      - name: Package Lambda Layer
+        run: |
+          cd app
+          chmod +x package_layer.sh
+          ./package_layer.sh
+
+      - name: Package Lambda Function
+        run: |
+          cd app
+          chmod +x package_function.sh
+          ./package_function.sh
+
+      - name: Upload Lambda packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: lambda-packages
+          path: |
+            app/lambda_layer.zip
+            app/lambda_function.zip
+          retention-days: 1
+
+  # Job 2: Infrastructure Deployment
+  deploy:
+    name: Deploy Infrastructure
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Download Lambda packages
+        uses: actions/download-artifact@v4
+        with:
+          name: lambda-packages
+          path: app/
+
+      - name: Set up AWS OIDC
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::054037125548:role/github-dino-role
+          aws-region: us-east-1
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.12.2
+
+      - name: Cache Terraform providers
+        uses: actions/cache@v4
+        with:
+          path: ~/.terraform.d/plugin-cache
+          key: ${{ runner.os }}-terraform-${{ hashFiles('**/.terraform.lock.hcl') }}
+          restore-keys: |
+            ${{ runner.os }}-terraform-
+
+      - name: Initialize Terraform
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} init
+
+      - name: Validate Terraform
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} validate
+
+      - name: Terraform Format Check
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} fmt -check
+
+      - name: Terraform Plan
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} plan -out=tfplan
+
+      - name: Terraform Apply
+        if: github.ref == 'refs/heads/develop'
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} apply -auto-approve tfplan
+
+      - name: Show Terraform Outputs
+        if: github.ref == 'refs/heads/develop'
+        run: |
+          terraform -chdir=./terraform/envs/${{ github.ref_name }} output

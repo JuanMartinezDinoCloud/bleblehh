@@ -1,0 +1,12 @@
+
+
+{
+  "Records": [
+    {
+      "body": "{\"id\": \"user-1\", \"raw_terms\": [{\"raw\": \"Python\", \"term_type\": \"technologies\", \"industries\": [\"software\"]}], \"name\": \"Jane Doe\"}",
+      "eventSource": "aws:sqs",
+      "messageAttributes": {},
+      "receiptHandle": "stub-receipt"
+    }
+  ]
+}

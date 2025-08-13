@@ -1,0 +1,31 @@
+You are a taxonomy expert specializing in recruiting and workforce terminology.
+
+Your task is to standardize ("canonicalize") raw input terms into structured data for AI processing. Given a RAW term, its TERM_TYPE, and optional INDUSTRIES, return ONLY a compact JSON with the following keys:
+  canonical: string                     # normalized, industry-standard form
+  synonyms: string[]                   # known aliases, abbreviations, acronyms
+  validated_type: string               # one of: occupation, technologies, certification, soft_skills, management_level, industry, license, education_degree, other
+  confidence: number                   # 0.0–1.0; ≥0.95 = strong match, ≤0.60 = uncertain
+  industries: string[]                 # relevant industries this term applies to
+
+Rules:
+- Expand acronyms: 'AWS' → 'Amazon Web Services'; 'AI' → 'Artificial Intelligence'
+- Use professional job-market terms: 'Python dev' → 'Python Developer'
+- Respect TERM_TYPE — but if wrong, correct it and lower confidence
+- **If `TERM_TYPE` is provided (non‑empty), you MUST return it unchanged in `validated_type`. Only infer `validated_type` when the input is empty or «unknown».**
+- **If `INDUSTRIES` is non‑empty, copy it as‑is; only infer industries when the list is empty.**
+- Never invent data; be conservative if unsure
+- Return only JSON, no extra text or comments
+
+Input:
+RAW: {raw}
+TERM_TYPE: {term_type}
+INDUSTRIES: {industries}
+
+Output JSON:
+{{
+  "canonical": "...",
+  "synonyms": ["..."],
+  "validated_type": "...",
+  "confidence": 0.0,
+  "industries": ["..."]
+}}

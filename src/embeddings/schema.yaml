@@ -1,0 +1,433 @@
+# OpenSearch Serverless schema for BleBluBla GenAI embeddings
+
+# OpenSearch index settings
+settings:
+  # Enable k-NN for vector search
+  index.knn: true
+  
+  # Performance optimization for production
+  number_of_shards: 1
+  number_of_replicas: 0  # Serverless manages replication automatically
+  
+  # Refresh settings (NOT applicable to Serverless - kept for documentation)
+  # refresh_interval: "1s"  # Serverless doesn't support manual refresh
+  
+  # Analysis settings for text fields
+  analysis:
+    analyzer:
+      skill_analyzer:
+        type: custom
+        tokenizer: keyword
+        filter:
+          - lowercase
+          - trim
+      
+      text_analyzer:
+        type: standard
+        filter:
+          - lowercase
+          - stop
+
+# Index mappings
+mappings:
+  properties:
+    # Business entity identifier (stored in document, not as _id)
+    entity_id:
+      type: keyword
+      
+    # Entity type for filtering (candidate or job_posting)
+    entity_type:
+      type: keyword
+      
+    # Original text content used for embeddings
+    text_content:
+      type: text
+      analyzer: text_analyzer
+      
+    # Vector embedding field
+    embedding:
+      type: knn_vector
+      dimension: 1024  # Titan V2 embedding dimension
+      method:
+        name: hnsw  # Hierarchical Navigable Small World algorithm
+        space_type: cosinesimil  # Cosine similarity for semantic search
+        engine: nmslib  # Engine optimized for HNSW
+        parameters:
+          ef_construction: 256  # Higher = better accuracy, slower indexing
+          m: 16  # Number of connections, balance between accuracy and memory
+    
+    # Structured metadata for filtering and display
+    metadata:
+      type: object
+      properties:
+        # Common fields for both candidates and jobs
+        name:
+          type: keyword  # Exact match for names
+          
+        title:
+          type: text
+          analyzer: text_analyzer
+          fields:
+            keyword:
+              type: keyword  # For exact title matching
+              
+        skills:
+          type: keyword  # Array of skills for exact matching
+          
+        location:
+          type: keyword  # Geographic filtering
+          
+        title_history:
+          type: nested
+          properties:
+            title:
+              type: text
+            years_experience:
+              type: integer
+            indexed_at:
+              type: date
+              format: "date_time"
+
+        # Candidate-specific fields
+        education:
+          type: object
+          properties:
+            degree:
+              type: text
+            institution:
+              type: keyword
+            year:
+              type: integer
+
+        summary:
+          type: text
+          analyzer: text_analyzer
+
+        certifications:
+          type: nested
+          properties:
+            term_id:
+              type: keyword
+            term_name:
+              type: text
+            experience:
+              type: integer
+            term_pref:
+              type: keyword
+            indexed_at:
+              type: date
+              format: "date_time"
+        shifts:
+          type: nested
+          properties:
+            experience:
+              type: integer
+            term_pref:
+              type: keyword
+            add_comments:
+              type: text
+            indexed_at:
+              type: date
+              format: "date_time"
+        employment_types:
+          type: nested
+          properties:
+            experience:
+              type: integer
+            term_pref:
+              type: keyword
+            indexed_at:
+              type: date
+              format: "date_time"
+        soft_skills:
+          type: keyword
+          
+        # Job-specific fields
+        company_name:
+          type: keyword
+          
+        skills_required:
+          type: keyword  # Array of required skills
+          
+        experience_level:
+          type: keyword  # junior, mid, senior, lead
+          
+        remote_allowed:
+          type: boolean
+          
+        salary_range:
+          type: object
+          properties:
+            min:
+              type: integer
+            max:
+              type: integer
+            currency:
+              type: keyword
+              
+        description:
+          type: text
+          analyzer: text_analyzer
+          
+        status:
+          type: keyword  # active, inactive, filled
+
+        canonical_terms:
+          type: nested
+          properties:
+            term_id:
+              type: keyword
+            canonical:
+              type: text
+            type:
+              type: keyword
+            level:
+              type: keyword
+            years_experience:
+              type: integer
+            industries:
+              type: keyword
+            synonyms:
+              type: keyword
+            indexed_at:
+              type: date
+              format: "date_time"
+
+        canonical_term_ids:
+          type: keyword
+
+        job_term_requirements:
+          type: nested
+          properties:
+            term_id:
+              type: keyword
+            canonical:
+              type: text
+            level:
+              type: keyword
+            years_required:
+              type: integer
+            indexed_at:
+              type: date
+              format: "date_time"
+    
+    # Indexing timestamp
+    indexed_at:
+      type: date
+      format: "date_time"
+      
+    # Optional: Test run identifier for testing/debugging
+    test_run:
+      type: keyword
+
+# Entity schemas for data validation
+entities:
+  candidate:
+    required_fields:
+      - id
+      - name
+      - title
+      - skills
+      - location
+    
+    optional_fields:
+      - summary
+      - education
+      - created_at
+      - updated_at
+    
+    text_template: |
+      {name} is a {title}.
+      Located in {location}.
+      Skills: {skills_joined}.
+      {summary}
+      
+    metadata_mapping:
+      name: name
+      title: title
+      skills: skills
+      location: location
+      summary: summary
+      education: education
+
+  job_posting:
+    required_fields:
+      - id
+      - title
+      - company_name
+      - skills_required
+      - experience_level
+      - location
+    
+    optional_fields:
+      - description
+      - remote_allowed
+      - salary_range
+      - status
+      - created_at
+      - updated_at
+    
+    text_template: |
+      {title} at {company_name}.
+      Looking for {experience_level} level candidate.
+      Location: {location} {remote_text}.
+      Required skills: {skills_required_joined}.
+      {description}
+      
+    metadata_mapping:
+      title: title
+      company_name: company_name
+      skills_required: skills_required
+      experience_level: experience_level
+      location: location
+      remote_allowed: remote_allowed
+      salary_range: salary_range
+      description: description
+      status: status
+
+# Search configuration
+search_config:
+  # Default search parameters (VALIDATED)
+  default_k: 10
+  max_k: 100
+  default_min_score: 0.7
+  min_min_score: 0.5
+  
+  # Vector search parameters
+  vector_search:
+    # k-NN search configuration for OpenSearch Serverless
+    algorithm: hnsw
+    similarity_metric: cosinesimil
+    
+    # Performance tuning
+    search_timeout: "30s"
+    max_concurrent_searches: 10
+    
+  # Filter mapping for different entity types
+  filter_mappings:
+    candidate:
+      location:
+        type: term
+        field: metadata.location
+      skills:
+        type: terms
+        field: metadata.skills
+        
+    job_posting:
+      experience_level:
+        type: terms
+        field: metadata.experience_level
+      remote_allowed:
+        type: term
+        field: metadata.remote_allowed
+      company_name:
+        type: term
+        field: metadata.company_name
+      status:
+        type: term
+        field: metadata.status
+        
+  # Score interpretation (based on validation results)
+  score_thresholds:
+    excellent: 0.95  # 95%+ similarity
+    good: 0.85       # 85-95% similarity  
+    moderate: 0.75   # 75-85% similarity
+    weak: 0.65       # 65-75% similarity
+    # Below 0.65 typically not relevant
+
+# Production deployment configuration
+production:
+  # OpenSearch Serverless collection settings
+  collection:
+    name: "bleblubla-rag"
+    type: "VECTORSEARCH"  
+    
+  # Index naming convention
+  indices:
+    production: "bleblubla-production"
+    staging: "bleblubla-staging"
+    development: "bleblubla-dev"
+    
+  # Bedrock configuration
+  bedrock:
+    model_id: "amazon.titan-embed-text-v2:0"
+    region: "us-east-1"
+    dimensions: 1024
+    cost_per_1k_tokens: 0.00002  # USD
+    
+  # Performance targets
+  performance_targets:
+    embedding_generation_ms: 2000    # < 2 seconds
+    vector_search_ms: 2000           # < 2 seconds  
+    indexing_latency_ms: 1000        # < 1 second
+    accuracy_percentage: 95          # > 95% for ideal matches
+    
+  # Monitoring and alerting
+  monitoring:
+    metrics_to_track:
+      - embedding_generation_time
+      - vector_search_latency
+      - search_result_count
+      - accuracy_scores
+      - error_rates
+      
+    alert_thresholds:
+      search_latency_ms: 5000        # Alert if > 5 seconds
+      error_rate_percentage: 5       # Alert if > 5% errors
+      low_accuracy_percentage: 80    # Alert if < 80% accuracy
+
+# Development and testing configuration
+development:
+  # Smaller settings for dev environment
+  test_data:
+    sample_candidates: 100
+    sample_jobs: 50
+    
+  # Relaxed performance targets for development
+  performance_targets:
+    embedding_generation_ms: 5000
+    vector_search_ms: 5000
+    
+# Data validation rules
+validation:
+  embedding:
+    required_dimension: 1024
+    allowed_models:
+      - "amazon.titan-embed-text-v2:0"
+      
+  text_content:
+    min_length: 10
+    max_length: 8000  # Bedrock input limit
+    
+  skills:
+    min_skills: 1
+    max_skills: 20
+    
+  metadata:
+    required_candidate_fields:
+      - name
+      - title
+      - skills
+      - location
+      
+    required_job_fields:
+      - title
+      - company_name
+      - skills_required
+      - experience_level
+
+# Version and compatibility
+version: "1.1.1"
+compatibility:
+  opensearch_serverless: ">=1.0"
+  bedrock_titan_v2: ">=1.0"
+  aws_regions:
+    - "us-east-1"
+    - "us-west-2"
+    - "eu-west-1"
+
+# Documentation references
+documentation:
+  opensearch_serverless: "https://docs.aws.amazon.com/opensearch-service/latest/developerguide/serverless.html"
+  bedrock_embeddings: "https://docs.aws.amazon.com/bedrock/latest/userguide/titan-embedding-models.html"
+  vector_search: "https://opensearch.org/docs/latest/search-plugins/knn/index/"
